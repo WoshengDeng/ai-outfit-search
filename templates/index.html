@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>OOTD Image Retrieval System</title>
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/tailwindcss@2.2.19/dist/tailwind.min.css">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.0.0-beta3/css/all.min.css">
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+</head>
+<body class="bg-blue-50">
+    <div class="container mx-auto px-4 py-8">
+        <header class="text-center mb-10">
+            <h1 class="text-4xl font-bold text-blue-600 mb-2">OOTD Image Retrieval</h1>
+            <p class="text-gray-600">Search for outfit inspiration using text or image</p>
+        </header>
+
+        <div class="search-container bg-white rounded-xl shadow-md p-6 mb-8 max-w-4xl mx-auto">
+            <!-- Google-like Search Form -->
+            <form id="text-search-form" class="mb-6">
+                <div class="flex items-center w-full mb-4">
+                    <div class="relative flex-grow">
+                        <input type="text" id="search-input" name="query" placeholder="Search for fashion outfits..." 
+                            class="w-full px-5 py-4 pr-12 rounded-l-full border border-gray-300 focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-transparent shadow-sm">
+                        <div class="absolute right-4 top-4 text-gray-400 flex items-center space-x-3">
+                            <label for="file-input" class="cursor-pointer">
+                                <i class="fas fa-camera text-blue-500 hover:text-blue-700 transition-colors"></i>
+                            </label>
+                        </div>
+                    </div>
+                    <button type="submit" class="search-btn px-8 py-4 rounded-r-full text-white font-medium transition-all border-l-0">
+                        Search
+                    </button>
+                </div>
+            </form>
+
+            <!-- Hidden Image Upload Form -->
+            <form id="image-upload-form" class="hidden">
+                <input type="file" id="file-input" class="hidden" accept="image/*">
+            </form>
+
+            <div id="image-preview-container" class="flex flex-col md:flex-row gap-6 hidden">
+                <div class="md:w-1/6">
+                    <img id="uploaded-image" src="" alt="Uploaded image" class="w-full h-auto rounded-lg object-cover">
+                </div>
+                <div class="md:w-5/6">
+                    <h4 class="text-lg font-medium text-gray-700 mb-2">Image Description</h4>
+                    <p id="image-description" class="text-gray-600"></p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Loading Indicator -->
+        <div id="loading" class="hidden text-center py-8">
+            <div class="inline-block animate-spin rounded-full h-12 w-12 border-t-2 border-b-2 border-blue-500"></div>
+            <p class="mt-4 text-gray-600">Searching for the perfect outfits...</p>
+        </div>
+
+        <!-- Results Container -->
+        <div id="results-container" class="hidden">
+            <h2 class="text-2xl font-semibold text-blue-700 mb-6">Search Results</h2>
+            
+            <!-- Uploaded Image (if any) -->
+            <div id="uploaded-image-container" class="hidden mb-8 bg-white rounded-xl shadow-md p-6">
+                <h3 class="text-xl font-medium text-gray-800 mb-4">Your Uploaded Image</h3>
+            </div>
+
+            <!-- Results Grid -->
+            <div id="results-grid" class="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <!-- Results will be dynamically inserted here -->
+            </div>
+
+            <!-- No Results Message -->
+            <div id="no-results" class="hidden text-center py-8">
+                <i class="fas fa-search text-4xl text-gray-400 mb-4"></i>
+                <p class="text-gray-600">No matching outfits found. Try a different search term or image.</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Result Item Template -->
+    <template id="result-template">
+        <div class="result-item bg-white rounded-xl shadow-md overflow-hidden transition-all hover:shadow-lg">
+            <div class="flex flex-col md:flex-row">
+                <div class="md:w-2/5">
+                    <img class="result-image w-full h-full object-cover" src="" alt="Outfit image">
+                </div>
+                <div class="p-6 md:w-3/5">
+                    <h3 class="text-xl font-medium text-gray-800 mb-4">Recommendation</h3>
+                    <p class="result-recommendation text-gray-600 mb-4"></p>
+                    <div class="text-sm text-gray-500">
+                        <p class="result-description hidden"></p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </template>
+
+    <script>
+        document.addEventListener('DOMContentLoaded', function() {
+            const textSearchForm = document.getElementById('text-search-form');  //表单，用户输入文本关键词搜索
+            const imageUploadForm = document.getElementById('image-upload-form'); //隐藏的图像上传表单，用于图像上传事件处理
+            const fileInput = document.getElementById('file-input');   //实际的 <input type="file">，绑定文件上传
+            const loading = document.getElementById('loading');  //加载指示器，搜索过程中显示转圈动画
+            const resultsContainer = document.getElementById('results-container');  // 整个搜索结果的显示区域（包括上传图像+结果列表）
+            const resultsGrid = document.getElementById('results-grid');   // 搜索结果的网格区域，用于动态插入结果项
+            const noResults = document.getElementById('no-results');  // 如果没有找到匹配结果，就显示这个提示块
+            const uploadedImageContainer = document.getElementById('uploaded-image-container');   //用于展示“你上传的图像”卡片
+            const uploadedImage = document.getElementById('uploaded-image');  // <img> 标签，用来显示用户上传的图像
+            const imageDescription = document.getElementById('image-description');  // 图像描述文本的显示位置（可能是调用 AI 或后端模型生成）
+
+            
+            // Function to search by image description
+            // 将上传图像生成的描述文本发送给后端 /search_by_image 接口，然后显示返回的结果。
+            function searchByImage(imageDesc) {
+                showLoading();
+
+                // 向后端发起 POST 请求
+                fetch('/search_by_image', {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ image_desc: imageDesc })
+                })
+                // 处理返回结果
+                .then(response => response.json())
+                .then(data => {
+                    hideLoading();
+                    displayResults(data, true);
+                })
+                // 捕获并处理异常
+                .catch(error => {
+                    console.error('Error:', error);
+                    hideLoading();
+                    alert('An error occurred while searching with the image. Please try again.');
+                });
+            }
+            
+            // Text search form submission
+            // 绑定监听事件；.addEventListener('submit', ...) 是监听表单的提交事件
+            // e.preventDefault() 阻止表单默认提交行为（不会刷新页面）。
+            textSearchForm.addEventListener('submit', function(e) {
+                e.preventDefault();
+
+                
+                // Check if there's an uploaded image (if the image preview is displayed)
+                // 判断当前是否上传了图像
+                // 当存在已上传图片时，优先使用图片描述进行搜索。
+                if (!document.getElementById('image-preview-container').classList.contains('hidden') && window.uploadedImageData) {
+                    // If there's an uploaded image, use its description for search
+                    searchByImage(window.uploadedImageData.image_desc);
+                    return;
+                }
+                
+                // Otherwise, perform text search
+                // 否则执行文本搜索流程
+                const query = document.getElementById('search-input').value.trim();
+
+                // 如果输入不为空，发送请求：
+                if (query) {
+                    showLoading();
+                    
+                    fetch('/search', {
+                        method: 'POST',
+                        headers: {
+                            'Content-Type': 'application/x-www-form-urlencoded',
+                        },
+                        body: `query=${encodeURIComponent(query)}`
+                    })
+                    // 处理搜索结果
+                    .then(response => response.json())
+                    .then(data => {
+                        hideLoading();
+                        displayResults(data, false);
+                    })
+                    // 错误处理
+                    .catch(error => {
+                        console.error('Error:', error);
+                        hideLoading();
+                        alert('An error occurred while searching. Please try again.');
+                    });
+                }
+            });
+            
+            // Setup camera icon click to trigger file input
+            // 处理用户点击相机图标后 触发图片上传流程，并在用户选择图片后执行两个任务：显示图片预览 和 上传图片到服务器
+            document.querySelector('.fa-camera').parentElement.addEventListener('click', function(e) {
+                e.preventDefault();   // 阻止默认事件行为，比如点击链接不会跳转
+                fileInput.click();   // 模拟点击隐藏的 <input type="file"> 元素，让用户选择文件
+            });
+            
+            // File input change event - show preview and upload
+            // 监听 <input type="file"> 的 change 事件
+            fileInput.addEventListener('change', function() {
+                if (this.files && this.files[0]) {    // this.files: 是一个 FileList，包含用户选择的所有文件但是只选第一个
+                    // Show preview of the image
+                    // 调用自定义函数 showImagePreview() 来显示图片预览
+                    // 会在网页上创建或更新一个 <img> 标签，展示用户上传的图片
+                    showImagePreview(this.files[0]);
+                    // Upload the image to the server
+                    // 调用自定义函数 uploadImage()，将文件发送到服务器
+                    uploadImage(this.files[0]);
+                }
+            });
+            
+            // Function to show image preview
+            // 展示用户上传图片预览
+            function showImagePreview(file) {
+                // Create a URL for the file 生成图片的本地预览 URL
+                const imageUrl = URL.createObjectURL(file);
+                
+                // Show the image preview container
+                // 将 image-preview-container 的 hidden 类移除，让图片预览区域显示出来
+                document.getElementById('image-preview-container').classList.remove('hidden');
+                
+                // Set the image source to the file URL
+                // 将 <img> 标签的图片源设置为上传图片
+                uploadedImage.src = imageUrl;  // 设置其 src 为刚刚生成的本地图片 URL
+                // Make sure the image is visible
+                uploadedImage.style.display = 'block';  // 设置 style.display = 'block' 确保图片可见
+
+                // Set a temporary description 设置默认提示文字
+                imageDescription.textContent = 'The picture has been uploaded. Click the search button to start the search';
+                
+                // Hide the results container until search is performed
+                // 用户刚上传图片还没开始搜索，因此隐藏旧的搜索结果
+                resultsContainer.classList.add('hidden');
+                
+                // Scroll to the image preview
+                // 自动将页面滚动到图片预览区域，提升用户体验
+                // behavior: 'smooth' 表示滚动动画是平滑过渡，而不是瞬间跳转
+                document.getElementById('image-preview-container').scrollIntoView({ behavior: 'smooth' });
+            }
+            
+            // Function to handle image upload
+            // 把用户上传的图片发送给后端服务器
+            // 接收服务器返回的图片描述数据
+            // 在前端展示上传结果
+            function uploadImage(file) {
+                showLoading();
+                
+                const formData = new FormData();   // 创建 FormData 对象，模拟表单数据格式，适用于上传文件
+                formData.append('file', file);  // 添加键值对，其中 'file' 是后端读取的字段名，file 是实际的图片文件
+
+                // 发送 POST 请求上传图片
+                fetch('/upload', {
+                    method: 'POST',
+                    body: formData
+                })
+                // 处理服务器返回的数据
+                // 把服务器返回的 JSON 数据转为 JS 对象 data
+                //
+                .then(response => response.json())
+                .then(data => {
+                    // Store the image description for later search
+                    window.uploadedImageData = data;   // 将结果保存到全局变量中，以便后续点击搜索按钮时复用图片描述（用于搜索）
+                    
+                    // Update the image preview with the description from the server
+                    document.getElementById('image-preview-container').classList.remove('hidden');
+                    uploadedImage.src = data.uploaded_image;   // 后端返回的图片路径
+                    imageDescription.textContent = data.image_desc;  // 后端生成的图片描述
+                    
+                    hideLoading();   // 上传完成后，隐藏 loading
+                })
+                // 错误处理
+                .catch(error => {
+                    console.error('Error:', error);
+                    hideLoading();
+                    alert('An error occurred while uploading. Please try again.');
+                });
+            }
+            
+            // Display results function
+            function displayResults(data, isImageUpload) {
+                // Clear previous results
+                resultsGrid.innerHTML = '';
+                
+                // Show results container
+                resultsContainer.classList.remove('hidden');
+                
+                // Handle uploaded image display if applicable
+                if (isImageUpload && data.image_path) {
+                    // 如果是图像上传，显示上传图像
+                    // Show the uploaded image container
+                    uploadedImageContainer.classList.remove('hidden');
+                    // Set the image source to the uploaded image path
+                    uploadedImage.src = data.image_path;
+                    // Make sure the image is visible
+                    uploadedImage.style.display = 'block';
+                    // Set the image description
+                    imageDescription.textContent = data.image_description || 'No description available';
+                } else {
+                    // 否则隐藏上传图片的区域
+                    uploadedImageContainer.classList.add('hidden');
+                }
+                
+                // Check if we have results
+                // 判断是否有搜索结果
+                if (data.results && data.results.length > 0) {
+                    noResults.classList.add('hidden');
+
+                    // 遍历搜索结果并渲染卡片
+                    // Get the result template
+                    const template = document.getElementById('result-template');
+                    
+                    // Add each result to the grid
+                    data.results.forEach(result => {
+                        const clone = document.importNode(template.content, true);
+                        
+                        // Set the image source
+                        const img = clone.querySelector('.result-image');
+                        img.src = result.image_path;
+                        img.alt = 'Outfit image';
+                        
+                        // Set the recommendation text
+                        const recommendation = clone.querySelector('.result-recommendation');
+                        recommendation.textContent = result.recommendation || 'No recommendation available';
+                        
+                        // Set the description (hidden by default)
+                        const description = clone.querySelector('.result-description');
+                        description.textContent = result.image_desc || 'No description available';
+                        
+                        // Add the result to the grid
+                        resultsGrid.appendChild(clone);
+                    });
+                } else {
+                    // 如果没有结果，显示“无结果提示”
+                    // Show no results message
+                    noResults.classList.remove('hidden');
+                }
+                
+                // Display personalized recommendations if available
+                const recommendationsContainer = document.getElementById('recommendations-container');
+                const recommendationsList = document.getElementById('recommendations-list');
+                
+                if (data.recommendations && data.recommendations.length > 0) {
+                    // 清空旧推荐并插入新的推荐项
+                    recommendationsList.innerHTML = '';
+                    
+                    data.recommendations.forEach(rec => {
+                        const li = document.createElement('li');
+                        li.className = 'recommendation-item';
+                        li.textContent = rec;
+                        recommendationsList.appendChild(li);
+                    });
+                    // 如果有推荐，取消隐藏状态显示该区域。
+                    recommendationsContainer.classList.remove('hidden');
+                } else if (recommendationsContainer) {
+                    //  否则隐藏推荐容器
+                    recommendationsContainer.classList.add('hidden');
+                }
+                
+                // Log the image path for debugging 控制台输出图像路径，方便调试
+                console.log('Image path:', data.image_path);
+                
+                // Scroll to results 页面平滑滚动到搜索结果区域（提高用户体验）
+                resultsContainer.scrollIntoView({ behavior: 'smooth' });
+            }
+            
+            // Helper functions for loading state
+            function showLoading() {
+                // 显示加载动画，隐藏结果区域
+                loading.classList.remove('hidden');
+                resultsContainer.classList.add('hidden');
+            }
+            
+            function hideLoading() {
+                // 加载完成后，把 loading 元素隐藏
+                loading.classList.add('hidden');
+            }
+        });
+    </script>
+</body>
+</html>

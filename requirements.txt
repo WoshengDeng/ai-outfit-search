@@ -1,0 +1,11 @@
+flask
+werkzeug
+rank_bm25
+scikit-learn
+openai
+selenium
+webdriver-manager
+requests
+ultralytics
+opencv-python
+numpy

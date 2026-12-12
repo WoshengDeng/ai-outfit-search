@@ -1,0 +1,41 @@
+# API credentials
+.env
+.env.*
+!.env.example
+static/config.json
+
+# User-uploaded test images
+static/uploads/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Virtual environments
+.venv/
+venv/
+env/
+
+# IDE settings
+.idea/
+.vscode/
+
+# Operating system files
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Logs and temporary files
+*.log
+*.tmp
+
+# SQLite temporary files
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Downloaded dependencies
+hdbscan_pkg/
+
+# Local crawling records
+pinterest_signatures.json
